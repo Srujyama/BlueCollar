@@ -1,0 +1,461 @@
+// ═══════════════════════════════════════════════
+// Bobby — Prisma Schema
+// AI Back-Office Agent for Specialty Subcontractors
+// ═══════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Authentication & Multi-tenancy ───
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  role         UserRole @default(MEMBER)
+  companyId    String   @map("company_id")
+  company      Company  @relation(fields: [companyId], references: [id])
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  agentMessages AgentMessage[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MEMBER
+  FIELD
+}
+
+model Company {
+  id            String  @id @default(uuid())
+  name          String
+  address       String?
+  city          String?
+  state         String?
+  zip           String?
+  phone         String?
+  email         String?
+  primaryTrade  String? @map("primary_trade")
+  employeeCount Int?    @map("employee_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  users              User[]
+  projects           Project[]
+  complianceDocuments ComplianceDocument[]
+  activities         Activity[]
+  agentConversations AgentConversation[]
+  integrations       Integration[]
+
+  @@map("companies")
+}
+
+// ─── Projects ───
+
+model Project {
+  id              String        @id @default(uuid())
+  companyId       String        @map("company_id")
+  company         Company       @relation(fields: [companyId], references: [id])
+  name            String
+  gcName          String        @map("gc_name")
+  gcContact       String?       @map("gc_contact")
+  trade           String
+  status          ProjectStatus @default(ACTIVE)
+  contractAmount  Float         @map("contract_amount")
+  billedToDate    Float         @default(0) @map("billed_to_date")
+  retainageHeld   Float         @default(0) @map("retainage_held")
+  retainagePercent Float        @default(10) @map("retainage_percent")
+  startDate       DateTime      @map("start_date")
+  expectedEnd     DateTime      @map("expected_end")
+  address         String?
+  projectNumber   String        @map("project_number")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  scheduleOfValues ScheduleOfValueLine[]
+  payApplications  PayApplication[]
+  changeOrders     ChangeOrder[]
+  lienWaivers      LienWaiver[]
+  receivables      Receivable[]
+  complianceDocuments ComplianceDocument[]
+
+  @@map("projects")
+}
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ON_HOLD
+  BIDDING
+}
+
+model ScheduleOfValueLine {
+  id              String  @id @default(uuid())
+  projectId       String  @map("project_id")
+  project         Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  itemNumber      String  @map("item_number")
+  description     String
+  scheduledValue  Float   @map("scheduled_value")
+  previouslyBilled Float  @default(0) @map("previously_billed")
+  currentBilled   Float   @default(0) @map("current_billed")
+  storedMaterial  Float   @default(0) @map("stored_material")
+  percentComplete Float   @default(0) @map("percent_complete")
+  retainage       Float   @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  payAppLines PayAppLine[]
+
+  @@map("schedule_of_value_lines")
+}
+
+// ─── Pay Applications (AIA G702/G703) ───
+
+model PayApplication {
+  id                 String       @id @default(uuid())
+  projectId          String       @map("project_id")
+  project            Project      @relation(fields: [projectId], references: [id])
+  applicationNumber  Int          @map("application_number")
+  periodFrom         DateTime     @map("period_from")
+  periodTo           DateTime     @map("period_to")
+  status             PayAppStatus @default(DRAFT)
+  contractSum        Float        @map("contract_sum")
+  changeOrderTotal   Float        @default(0) @map("change_order_total")
+  adjustedContractSum Float       @map("adjusted_contract_sum")
+  completedToDate    Float        @map("completed_to_date")
+  retainagePercent   Float        @map("retainage_percent")
+  retainageAmount    Float        @map("retainage_amount")
+  previousPayments   Float        @default(0) @map("previous_payments")
+  currentPaymentDue  Float        @map("current_payment_due")
+  balanceToFinish    Float        @map("balance_to_finish")
+  submittedDate      DateTime?    @map("submitted_date")
+  approvedDate       DateTime?    @map("approved_date")
+  paidDate           DateTime?    @map("paid_date")
+  aiGenerated        Boolean      @default(false) @map("ai_generated")
+  aiConfidence       Float?       @map("ai_confidence")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  lines PayAppLine[]
+
+  @@unique([projectId, applicationNumber])
+  @@map("pay_applications")
+}
+
+enum PayAppStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  PAID
+  REJECTED
+  REVISION_REQUESTED
+}
+
+model PayAppLine {
+  id               String            @id @default(uuid())
+  payApplicationId String            @map("pay_application_id")
+  payApplication   PayApplication    @relation(fields: [payApplicationId], references: [id], onDelete: Cascade)
+  sovLineId        String            @map("sov_line_id")
+  sovLine          ScheduleOfValueLine @relation(fields: [sovLineId], references: [id])
+  previouslyBilled Float             @default(0) @map("previously_billed")
+  currentBilled    Float             @default(0) @map("current_billed")
+  storedMaterial   Float             @default(0) @map("stored_material")
+  percentComplete  Float             @default(0) @map("percent_complete")
+  retainage        Float             @default(0)
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  @@map("pay_app_lines")
+}
+
+// ─── Change Orders ───
+
+model ChangeOrder {
+  id             String            @id @default(uuid())
+  projectId      String            @map("project_id")
+  project        Project           @relation(fields: [projectId], references: [id])
+  coNumber       Int               @map("co_number")
+  title          String
+  description    String
+  source         ChangeOrderSource @default(MANUAL)
+  fieldNote      String?           @map("field_note")
+  requestedBy    String            @map("requested_by")
+  amount         Float
+  unitRate       Float?            @map("unit_rate")
+  quantity       Float?
+  unit           String?
+  status         ChangeOrderStatus @default(DRAFT)
+  dateCreated    DateTime          @default(now()) @map("date_created")
+  dateApproved   DateTime?         @map("date_approved")
+  aiDrafted      Boolean           @default(false) @map("ai_drafted")
+  aiPricedAmount Float?            @map("ai_priced_amount")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  @@unique([projectId, coNumber])
+  @@map("change_orders")
+}
+
+enum ChangeOrderSource {
+  VOICE_MEMO
+  TEXT
+  EMAIL
+  MANUAL
+}
+
+enum ChangeOrderStatus {
+  FIELD_CAPTURED
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  INCORPORATED
+}
+
+// ─── Compliance Documents ───
+
+model ComplianceDocument {
+  id              String           @id @default(uuid())
+  companyId       String           @map("company_id")
+  company         Company          @relation(fields: [companyId], references: [id])
+  projectId       String?          @map("project_id")
+  project         Project?         @relation(fields: [projectId], references: [id])
+  type            ComplianceDocType
+  label           String
+  gcName          String?          @map("gc_name")
+  expirationDate  DateTime?        @map("expiration_date")
+  status          ComplianceStatus @default(CURRENT)
+  lastUpdated     DateTime         @default(now()) @map("last_updated")
+  lastSubmitted   DateTime?        @map("last_submitted")
+  fileName        String?          @map("file_name")
+  fileUrl         String?          @map("file_url")
+  autoRenew       Boolean          @default(false) @map("auto_renew")
+  requiredBy      String[]         @map("required_by")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@map("compliance_documents")
+}
+
+enum ComplianceDocType {
+  COI
+  W9
+  OSHA_300
+  EMR_LETTER
+  SAFETY_CERT
+  PREQUALIFICATION
+  LICENSE
+  BOND
+}
+
+enum ComplianceStatus {
+  CURRENT
+  EXPIRING_SOON
+  EXPIRED
+  MISSING
+  SUBMITTED
+  PENDING_REVIEW
+}
+
+// ─── Lien Waivers ───
+
+model LienWaiver {
+  id              String          @id @default(uuid())
+  projectId       String          @map("project_id")
+  project         Project         @relation(fields: [projectId], references: [id])
+  gcName          String          @map("gc_name")
+  type            LienWaiverType
+  status          LienWaiverStatus @default(PENDING)
+  paymentAmount   Float           @map("payment_amount")
+  throughDate     DateTime        @map("through_date")
+  requestedDate   DateTime        @map("requested_date")
+  receivedDate    DateTime?       @map("received_date")
+  payAppNumber    Int             @map("pay_app_number")
+  tier            WaiverTier      @default(SUB)
+  entityName      String          @map("entity_name")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  @@map("lien_waivers")
+}
+
+enum LienWaiverType {
+  CONDITIONAL_PROGRESS
+  UNCONDITIONAL_PROGRESS
+  CONDITIONAL_FINAL
+  UNCONDITIONAL_FINAL
+}
+
+enum LienWaiverStatus {
+  PENDING
+  SENT
+  RECEIVED
+  EXECUTED
+  OVERDUE
+}
+
+enum WaiverTier {
+  SUB
+  SUB_SUB
+  SUPPLIER
+}
+
+// ─── Receivables ───
+
+model Receivable {
+  id             String      @id @default(uuid())
+  projectId      String      @map("project_id")
+  project        Project     @relation(fields: [projectId], references: [id])
+  gcName         String      @map("gc_name")
+  invoiceNumber  String      @map("invoice_number")
+  invoiceDate    DateTime    @map("invoice_date")
+  dueDate        DateTime    @map("due_date")
+  amount         Float
+  paidAmount     Float       @default(0) @map("paid_amount")
+  balance        Float
+  daysPastDue    Int         @default(0) @map("days_past_due")
+  paymentRisk    PaymentRisk @default(LOW)
+  lastChaseDate  DateTime?   @map("last_chase_date")
+  chaseCount     Int         @default(0) @map("chase_count")
+  notes          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  @@map("receivables")
+}
+
+enum PaymentRisk {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ─── Activity Feed ───
+
+model Activity {
+  id          String       @id @default(uuid())
+  companyId   String       @map("company_id")
+  company     Company      @relation(fields: [companyId], references: [id])
+  type        ActivityType
+  title       String
+  description String
+  projectId   String?      @map("project_id")
+  entityId    String?      @map("entity_id")
+  urgent      Boolean      @default(false)
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@map("activities")
+}
+
+enum ActivityType {
+  PAY_APP
+  CHANGE_ORDER
+  COMPLIANCE
+  LIEN_WAIVER
+  RECEIVABLE
+  AI_ACTION
+}
+
+// ─── AI Agent ───
+
+model AgentConversation {
+  id        String   @id @default(uuid())
+  companyId String   @map("company_id")
+  company   Company  @relation(fields: [companyId], references: [id])
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  messages AgentMessage[]
+
+  @@map("agent_conversations")
+}
+
+model AgentMessage {
+  id             String            @id @default(uuid())
+  conversationId String            @map("conversation_id")
+  conversation   AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           AgentMessageRole
+  content        String
+  userId         String?           @map("user_id")
+  user           User?             @relation(fields: [userId], references: [id])
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  actions AgentAction[]
+
+  @@map("agent_messages")
+}
+
+enum AgentMessageRole {
+  USER
+  AGENT
+  SYSTEM
+}
+
+model AgentAction {
+  id        String           @id @default(uuid())
+  messageId String           @map("message_id")
+  message   AgentMessage     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  type      AgentActionType
+  label     String
+  entityId  String?          @map("entity_id")
+  status    ActionStatus     @default(PENDING)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@map("agent_actions")
+}
+
+enum AgentActionType {
+  PAY_APP_GENERATED
+  CHANGE_ORDER_DRAFTED
+  COMPLIANCE_ALERT
+  CHASE_SENT
+  LIEN_WAIVER_TRACKED
+  DOCUMENT_SUBMITTED
+}
+
+enum ActionStatus {
+  COMPLETED
+  PENDING
+  FAILED
+}
+
+// ─── Integrations ───
+
+model Integration {
+  id          String            @id @default(uuid())
+  companyId   String            @map("company_id")
+  company     Company           @relation(fields: [companyId], references: [id])
+  name        String
+  type        IntegrationType
+  connected   Boolean           @default(false)
+  config      Json?
+  lastSyncAt  DateTime?         @map("last_sync_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  @@unique([companyId, type])
+  @@map("integrations")
+}
+
+enum IntegrationType {
+  QUICKBOOKS
+  EMAIL_MICROSOFT
+  EMAIL_GOOGLE
+  PHONE_TWILIO
+  PROCORE
+  DROPBOX
+  SHAREPOINT
+}
