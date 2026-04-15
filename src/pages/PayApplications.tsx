@@ -12,7 +12,9 @@ import {
   Sparkles,
   Eye,
 } from 'lucide-react';
-import { mockPayApplications } from '../data/mockData';
+import { payApplications } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatCurrencyFull, formatPercent, formatDate } from '../utils/format';
 import type { PayAppStatus } from '../types';
 
@@ -28,8 +30,32 @@ const statusConfig: Record<PayAppStatus, { label: string; class: string; icon: R
 export default function PayApplications() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const totalCurrentDue = mockPayApplications.reduce((s, pa) => s + pa.currentPaymentDue, 0);
-  const totalRetainage = mockPayApplications.reduce((s, pa) => s + pa.retainageAmount, 0);
+  const { data: rawData, loading, error, refetch } = useApi(() => payApplications.list());
+  const items = (rawData as any)?.data || [];
+
+  if (loading) return <LoadingSpinner message="Loading pay applications..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const totalCurrentDue = items.reduce((s: number, pa: any) => s + pa.currentPaymentDue, 0);
+  const totalRetainage = items.reduce((s: number, pa: any) => s + pa.retainageAmount, 0);
+
+  const handleSubmitToGC = async (id: string) => {
+    try {
+      await payApplications.updateStatus(id, 'submitted');
+      refetch();
+    } catch (err) {
+      console.error('Failed to submit pay application:', err);
+    }
+  };
+
+  const handleMarkAsPaid = async (id: string) => {
+    try {
+      await payApplications.updateStatus(id, 'paid');
+      refetch();
+    } catch (err) {
+      console.error('Failed to mark as paid:', err);
+    }
+  };
 
   return (
     <div className="page">
@@ -37,7 +63,7 @@ export default function PayApplications() {
         <div>
           <h1>Pay Applications</h1>
           <p className="page-subtitle">
-            AIA G702/G703 | {mockPayApplications.length} applications | {formatCurrency(totalCurrentDue)} current period
+            AIA G702/G703 | {items.length} applications | {formatCurrency(totalCurrentDue)} current period
           </p>
         </div>
         <div className="page-actions">
@@ -60,17 +86,17 @@ export default function PayApplications() {
         </div>
         <div className="pa-summary-card">
           <span className="pa-summary-label">Drafts Ready</span>
-          <span className="pa-summary-value">{mockPayApplications.filter(p => p.status === 'draft').length}</span>
+          <span className="pa-summary-value">{items.filter((p: any) => p.status === 'draft').length}</span>
         </div>
         <div className="pa-summary-card">
           <span className="pa-summary-label">Awaiting Payment</span>
-          <span className="pa-summary-value">{mockPayApplications.filter(p => p.status === 'approved').length}</span>
+          <span className="pa-summary-value">{items.filter((p: any) => p.status === 'approved').length}</span>
         </div>
       </div>
 
       {/* Pay App List */}
       <div className="pa-list">
-        {mockPayApplications.map((pa) => {
+        {items.map((pa: any) => {
           const isExpanded = expandedId === pa.id;
           const pctComplete = (pa.completedToDate / pa.adjustedContractSum) * 100;
 
@@ -100,9 +126,9 @@ export default function PayApplications() {
 
                 <div className="pa-card-right">
                   <span className="pa-amount">{formatCurrency(pa.currentPaymentDue)}</span>
-                  <span className={`status-badge ${statusConfig[pa.status].class}`}>
-                    {statusConfig[pa.status].icon}
-                    {statusConfig[pa.status].label}
+                  <span className={`status-badge ${statusConfig[pa.status as PayAppStatus].class}`}>
+                    {statusConfig[pa.status as PayAppStatus].icon}
+                    {statusConfig[pa.status as PayAppStatus].label}
                   </span>
                   {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                 </div>
@@ -176,7 +202,7 @@ export default function PayApplications() {
                         </tr>
                       </thead>
                       <tbody>
-                        {pa.lines.map((line) => (
+                        {pa.lines.map((line: any) => (
                           <tr key={line.id}>
                             <td>{line.itemNumber}</td>
                             <td>{line.description}</td>
@@ -195,7 +221,7 @@ export default function PayApplications() {
                   <div className="pa-card-actions">
                     {pa.status === 'draft' && (
                       <>
-                        <button className="btn btn-primary"><Send size={14} /> Submit to GC</button>
+                        <button className="btn btn-primary" onClick={() => handleSubmitToGC(pa.id)}><Send size={14} /> Submit to GC</button>
                         <button className="btn btn-outline"><Eye size={14} /> Preview PDF</button>
                       </>
                     )}
@@ -203,7 +229,7 @@ export default function PayApplications() {
                       <button className="btn btn-outline"><Clock size={14} /> Awaiting Approval</button>
                     )}
                     {pa.status === 'approved' && (
-                      <button className="btn btn-outline"><DollarSign size={14} /> Mark as Paid</button>
+                      <button className="btn btn-outline" onClick={() => handleMarkAsPaid(pa.id)}><DollarSign size={14} /> Mark as Paid</button>
                     )}
                   </div>
                 </div>

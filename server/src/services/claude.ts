@@ -4,11 +4,15 @@ import prisma from '../utils/prisma.js';
 // ─── Initialize Anthropic Client ───
 let anthropic: Anthropic | null = null;
 
+function getApiKey(): string | undefined {
+  return process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY;
+}
+
 function getClient(): Anthropic {
   if (!anthropic) {
-    const apiKey = process.env.ANTHROPIC_API_KEY;
+    const apiKey = getApiKey();
     if (!apiKey) {
-      throw new Error('ANTHROPIC_API_KEY is not set in environment variables');
+      throw new Error('ANTHROPIC_API_KEY (or CLAUDE_API_KEY) is not set in environment variables');
     }
     anthropic = new Anthropic({ apiKey });
   }
@@ -16,7 +20,7 @@ function getClient(): Anthropic {
 }
 
 export function isClaudeConfigured(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY;
+  return !!getApiKey();
 }
 
 // ─── System Prompt: Bobby's Personality & Domain Knowledge ───

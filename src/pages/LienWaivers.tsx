@@ -10,7 +10,9 @@ import {
   Building2,
   FileText,
 } from 'lucide-react';
-import { mockLienWaivers } from '../data/mockData';
+import { lienWaivers } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatDate } from '../utils/format';
 import type { LienWaiverType, LienWaiverStatus } from '../types';
 
@@ -39,7 +41,13 @@ export default function LienWaivers() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<LienWaiverStatus | 'all'>('all');
 
-  const filtered = mockLienWaivers.filter((lw) => {
+  const { data: rawData, loading, error, refetch } = useApi(() => lienWaivers.list());
+  const items = (rawData as any)?.data || [];
+
+  if (loading) return <LoadingSpinner message="Loading lien waivers..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const filtered = items.filter((lw: any) => {
     const matchSearch =
       lw.projectName.toLowerCase().includes(search.toLowerCase()) ||
       lw.gcName.toLowerCase().includes(search.toLowerCase()) ||
@@ -48,9 +56,18 @@ export default function LienWaivers() {
     return matchSearch && matchStatus;
   });
 
-  const overdueCount = mockLienWaivers.filter(w => w.status === 'overdue').length;
-  const pendingCount = mockLienWaivers.filter(w => w.status === 'pending' || w.status === 'sent').length;
-  const totalTracked = mockLienWaivers.reduce((s, w) => s + w.paymentAmount, 0);
+  const overdueCount = items.filter((w: any) => w.status === 'overdue').length;
+  const pendingCount = items.filter((w: any) => w.status === 'pending' || w.status === 'sent').length;
+  const totalTracked = items.reduce((s: number, w: any) => s + w.paymentAmount, 0);
+
+  const handleUpdateStatus = async (id: string, status: string) => {
+    try {
+      await lienWaivers.updateStatus(id, status);
+      refetch();
+    } catch (err) {
+      console.error('Failed to update lien waiver status:', err);
+    }
+  };
 
   return (
     <div className="page">
@@ -58,7 +75,7 @@ export default function LienWaivers() {
         <div>
           <h1>Lien Waivers</h1>
           <p className="page-subtitle">
-            {mockLienWaivers.length} waivers tracked | {formatCurrency(totalTracked)} total | {overdueCount} overdue | {pendingCount} pending
+            {items.length} waivers tracked | {formatCurrency(totalTracked)} total | {overdueCount} overdue | {pendingCount} pending
           </p>
         </div>
       </div>
@@ -115,7 +132,7 @@ export default function LienWaivers() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((lw) => (
+            {filtered.map((lw: any) => (
               <tr key={lw.id} className={lw.status === 'overdue' ? 'row--alert' : ''}>
                 <td>
                   <div className="cell-primary">{lw.projectName}</div>
@@ -127,7 +144,7 @@ export default function LienWaivers() {
                   </div>
                 </td>
                 <td>
-                  <span className="type-badge">{typeLabels[lw.type].short}</span>
+                  <span className="type-badge">{typeLabels[lw.type as LienWaiverType].short}</span>
                 </td>
                 <td>
                   <div className="cell-primary">{lw.entityName}</div>
@@ -137,21 +154,21 @@ export default function LienWaivers() {
                 <td>{formatDate(lw.throughDate)}</td>
                 <td className="text-right font-medium">{formatCurrency(lw.paymentAmount)}</td>
                 <td>
-                  <span className={`status-badge ${statusConfig[lw.status].class}`}>
-                    {statusConfig[lw.status].icon}
-                    {statusConfig[lw.status].label}
+                  <span className={`status-badge ${statusConfig[lw.status as LienWaiverStatus].class}`}>
+                    {statusConfig[lw.status as LienWaiverStatus].icon}
+                    {statusConfig[lw.status as LienWaiverStatus].label}
                   </span>
                 </td>
                 <td>
                   <div className="table-actions">
                     {lw.status === 'pending' && (
-                      <button className="btn btn-sm btn-primary"><Send size={12} /> Send</button>
+                      <button className="btn btn-sm btn-primary" onClick={() => handleUpdateStatus(lw.id, 'sent')}><Send size={12} /> Send</button>
                     )}
                     {lw.status === 'overdue' && (
-                      <button className="btn btn-sm btn-danger"><AlertTriangle size={12} /> Chase</button>
+                      <button className="btn btn-sm btn-danger" onClick={() => handleUpdateStatus(lw.id, 'sent')}><AlertTriangle size={12} /> Chase</button>
                     )}
                     {lw.status === 'received' && (
-                      <button className="btn btn-sm btn-outline"><CheckCircle2 size={12} /> Execute</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => handleUpdateStatus(lw.id, 'executed')}><CheckCircle2 size={12} /> Execute</button>
                     )}
                     {lw.status === 'sent' && (
                       <button className="btn btn-sm btn-outline"><Clock size={12} /> Follow Up</button>

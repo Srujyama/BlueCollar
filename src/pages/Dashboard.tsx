@@ -16,16 +16,10 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { Link } from 'react-router-dom';
-import { mockDashboardKPIs, mockActivities, mockGCProfiles } from '../data/mockData';
+import { dashboard, activities as activitiesApi, receivables } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatRelativeTime } from '../utils/format';
-
-const agingData = [
-  { name: 'Current', value: 155_500, color: '#22c55e' },
-  { name: '1-30', value: 245_000, color: '#eab308' },
-  { name: '31-60', value: 68_000, color: '#f97316' },
-  { name: '61-90', value: 0, color: '#ef4444' },
-  { name: '90+', value: 320_000, color: '#991b1b' },
-];
 
 const cashFlowData = [
   { month: 'Oct', billed: 380_000, received: 350_000 },
@@ -36,10 +30,25 @@ const cashFlowData = [
   { month: 'Mar', billed: 272_500, received: 155_500 },
 ];
 
-
+const agingData = [
+  { name: 'Current', value: 155_500, color: '#22c55e' },
+  { name: '1-30', value: 245_000, color: '#eab308' },
+  { name: '31-60', value: 68_000, color: '#f97316' },
+  { name: '61-90', value: 0, color: '#ef4444' },
+  { name: '90+', value: 320_000, color: '#991b1b' },
+];
 
 export default function Dashboard() {
-  const kpi = mockDashboardKPIs;
+  const { data: kpiData, loading: kpiLoading, error: kpiError } = useApi(() => dashboard.kpis());
+  const { data: actData } = useApi(() => activitiesApi.list({ limit: '10' }));
+  const { data: gcData } = useApi(() => receivables.gcProfiles());
+
+  const kpi = (kpiData as any)?.data || {};
+  const activityList = (actData as any)?.data || [];
+  const gcProfiles = (gcData as any)?.data || [];
+
+  if (kpiLoading) return <LoadingSpinner />;
+  if (kpiError) return <ErrorState message={kpiError} />;
 
   return (
     <div className="dashboard">
@@ -75,42 +84,42 @@ export default function Dashboard() {
         <KPICard
           icon={<FolderIcon />}
           label="Active Projects"
-          value={kpi.totalActiveProjects.toString()}
-          sub={`${formatCurrency(kpi.totalContractValue)} total contract value`}
+          value={(kpi.totalActiveProjects ?? 0).toString()}
+          sub={`${formatCurrency(kpi.totalContractValue ?? 0)} total contract value`}
         />
         <KPICard
           icon={<DollarSign size={20} />}
           label="Billed to Date"
-          value={formatCurrency(kpi.totalBilledToDate)}
-          sub={`${formatCurrency(kpi.unbilledWork)} unbilled work`}
+          value={formatCurrency(kpi.totalBilledToDate ?? 0)}
+          sub={`${formatCurrency(kpi.unbilledWork ?? 0)} unbilled work`}
           trend="up"
         />
         <KPICard
           icon={<Banknote size={20} />}
           label="Outstanding A/R"
-          value={formatCurrency(kpi.totalOutstandingAR)}
-          sub={`Avg ${kpi.avgDaysToPayment} days to payment`}
-          alert={kpi.totalOutstandingAR > 500_000}
+          value={formatCurrency(kpi.totalOutstandingAR ?? 0)}
+          sub={`Avg ${kpi.avgDaysToPayment ?? 0} days to payment`}
+          alert={(kpi.totalOutstandingAR ?? 0) > 500_000}
         />
         <KPICard
           icon={<TrendingUp size={20} />}
           label="30-Day Cash Projection"
-          value={formatCurrency(kpi.cashFlowProjection30Day)}
-          sub={`${formatCurrency(kpi.totalRetainageHeld)} retainage held`}
+          value={formatCurrency(kpi.cashFlowProjection30Day ?? 0)}
+          sub={`${formatCurrency(kpi.totalRetainageHeld ?? 0)} retainage held`}
         />
         <KPICard
           icon={<ArrowLeftRight size={20} />}
           label="Pending Change Orders"
-          value={kpi.pendingChangeOrders.toString()}
-          sub={formatCurrency(kpi.pendingChangeOrderValue) + ' at risk'}
-          alert={kpi.pendingChangeOrders > 0}
+          value={(kpi.pendingChangeOrders ?? 0).toString()}
+          sub={formatCurrency(kpi.pendingChangeOrderValue ?? 0) + ' at risk'}
+          alert={(kpi.pendingChangeOrders ?? 0) > 0}
         />
         <KPICard
           icon={<ShieldCheck size={20} />}
           label="Expiring Compliance"
-          value={kpi.expiringComplianceDocs.toString()}
+          value={(kpi.expiringComplianceDocs ?? 0).toString()}
           sub="docs expiring within 30 days"
-          alert={kpi.expiringComplianceDocs > 0}
+          alert={(kpi.expiringComplianceDocs ?? 0) > 0}
         />
       </div>
 
@@ -177,10 +186,10 @@ export default function Dashboard() {
         <div className="activity-card">
           <div className="card-header">
             <h3>Recent Activity</h3>
-            <span className="card-badge">{mockActivities.length} items</span>
+            <span className="card-badge">{activityList.length} items</span>
           </div>
           <div className="activity-list">
-            {mockActivities.slice(0, 8).map((activity) => (
+            {activityList.slice(0, 8).map((activity: any) => (
               <div key={activity.id} className={`activity-item ${activity.urgent ? 'activity-item--urgent' : ''}`}>
                 <div className="activity-icon-wrap">
                   <ActivityIcon type={activity.type} />
@@ -202,7 +211,7 @@ export default function Dashboard() {
             <Link to="/receivables" className="chart-link">View all <ChevronRight size={14} /></Link>
           </div>
           <div className="gc-profiles-list">
-            {mockGCProfiles.map((gc) => (
+            {gcProfiles.map((gc: any) => (
               <div key={gc.gcName} className="gc-profile-row">
                 <div className="gc-profile-info">
                   <span className="gc-name">{gc.gcName}</span>

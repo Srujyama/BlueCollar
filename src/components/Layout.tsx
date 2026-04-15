@@ -12,7 +12,9 @@ import {
   HardHat,
   Bell,
   ChevronRight,
+  LogOut,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -27,6 +29,16 @@ const navItems = [
 ];
 
 export default function Layout() {
+  const { user, company, logout } = useAuth();
+
+  const initials = user
+    ? `${user.firstName[0]}${user.lastName[0]}`.toUpperCase()
+    : '??';
+
+  const companyInitials = company
+    ? company.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
+    : '??';
+
   return (
     <div className="app-layout">
       <aside className="sidebar">
@@ -39,10 +51,10 @@ export default function Layout() {
         </div>
 
         <div className="sidebar-company">
-          <div className="company-avatar">AC</div>
+          <div className="company-avatar">{companyInitials}</div>
           <div>
-            <span className="company-name">Apex Concrete LLC</span>
-            <span className="company-detail">Austin, TX</span>
+            <span className="company-name">{company?.name || 'Loading...'}</span>
+            <span className="company-detail">{user?.email || ''}</span>
           </div>
         </div>
 
@@ -68,38 +80,31 @@ export default function Layout() {
             <div className="status-dot status-dot--online" />
             <span>Bobby is monitoring</span>
           </div>
-          <div className="sidebar-stats">
-            <span>4 active projects</span>
-            <span>2 alerts</span>
-          </div>
+          <button className="nav-item" onClick={logout} style={{ border: 'none', cursor: 'pointer', width: '100%' }}>
+            <LogOut size={18} />
+            <span>Sign Out</span>
+          </button>
         </div>
       </aside>
 
       <main className="main-content">
         <header className="top-bar">
           <div className="top-bar-left">
-            <BreadcrumbTrail />
+            <div className="breadcrumb">
+              <span className="breadcrumb-item">{company?.name || 'Bobby'}</span>
+            </div>
           </div>
           <div className="top-bar-right">
             <button className="notification-btn">
               <Bell size={18} />
-              <span className="notification-badge">3</span>
             </button>
-            <div className="user-avatar">JR</div>
+            <div className="user-avatar" title={user ? `${user.firstName} ${user.lastName}` : ''}>{initials}</div>
           </div>
         </header>
         <div className="page-content">
           <Outlet />
         </div>
       </main>
-    </div>
-  );
-}
-
-function BreadcrumbTrail() {
-  return (
-    <div className="breadcrumb">
-      <span className="breadcrumb-item">Apex Concrete LLC</span>
     </div>
   );
 }

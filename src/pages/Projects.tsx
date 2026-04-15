@@ -10,7 +10,9 @@ import {
   Building2,
 
 } from 'lucide-react';
-import { mockProjects } from '../data/mockData';
+import { projects } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatPercent, formatDate } from '../utils/format';
 import type { ProjectStatus } from '../types';
 
@@ -25,15 +27,21 @@ export default function Projects() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | 'all'>('all');
 
-  const filtered = mockProjects.filter((p) => {
+  const { data: rawData, loading, error, refetch } = useApi(() => projects.list());
+  const items = (rawData as any)?.data || [];
+
+  if (loading) return <LoadingSpinner message="Loading projects..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const filtered = items.filter((p: any) => {
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
       p.gcName.toLowerCase().includes(search.toLowerCase());
     const matchStatus = statusFilter === 'all' || p.status === statusFilter;
     return matchSearch && matchStatus;
   });
 
-  const totalContract = mockProjects.reduce((s, p) => s + p.contractAmount, 0);
-  const totalBilled = mockProjects.reduce((s, p) => s + p.billedToDate, 0);
+  const totalContract = items.reduce((s: number, p: any) => s + p.contractAmount, 0);
+  const totalBilled = items.reduce((s: number, p: any) => s + p.billedToDate, 0);
 
   return (
     <div className="page">
@@ -41,7 +49,7 @@ export default function Projects() {
         <div>
           <h1>Projects</h1>
           <p className="page-subtitle">
-            {mockProjects.length} projects | {formatCurrency(totalContract)} total contract value | {formatPercent((totalBilled / totalContract) * 100)} billed
+            {items.length} projects | {formatCurrency(totalContract)} total contract value | {formatPercent((totalBilled / totalContract) * 100)} billed
           </p>
         </div>
       </div>
@@ -71,7 +79,7 @@ export default function Projects() {
       </div>
 
       <div className="projects-grid">
-        {filtered.map((project) => {
+        {filtered.map((project: any) => {
           const pctBilled = (project.billedToDate / project.contractAmount) * 100;
           return (
             <div key={project.id} className="project-card">
@@ -80,8 +88,8 @@ export default function Projects() {
                   <FolderKanban size={18} />
                   <h3>{project.name}</h3>
                 </div>
-                <span className={`status-badge ${statusConfig[project.status].class}`}>
-                  {statusConfig[project.status].label}
+                <span className={`status-badge ${statusConfig[project.status as ProjectStatus].class}`}>
+                  {statusConfig[project.status as ProjectStatus].label}
                 </span>
               </div>
 

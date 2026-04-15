@@ -17,7 +17,9 @@ import {
   Filter,
   DollarSign,
 } from 'lucide-react';
-import { mockChangeOrders } from '../data/mockData';
+import { changeOrders } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatCurrencyFull, formatDate } from '../utils/format';
 import type { ChangeOrderStatus } from '../types';
 
@@ -42,19 +44,34 @@ export default function ChangeOrders() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ChangeOrderStatus | 'all'>('all');
 
-  const filtered = mockChangeOrders.filter((co) => {
+  const { data: rawData, loading, error, refetch } = useApi(() => changeOrders.list());
+  const items = (rawData as any)?.data || [];
+
+  if (loading) return <LoadingSpinner message="Loading change orders..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const filtered = items.filter((co: any) => {
     const matchSearch = co.title.toLowerCase().includes(search.toLowerCase()) ||
       co.projectName.toLowerCase().includes(search.toLowerCase());
     const matchStatus = statusFilter === 'all' || co.status === statusFilter;
     return matchSearch && matchStatus;
   });
 
-  const pendingTotal = mockChangeOrders
-    .filter(co => !['approved', 'incorporated', 'rejected'].includes(co.status))
-    .reduce((s, co) => s + co.amount, 0);
-  const approvedTotal = mockChangeOrders
-    .filter(co => ['approved', 'incorporated'].includes(co.status))
-    .reduce((s, co) => s + co.amount, 0);
+  const pendingTotal = items
+    .filter((co: any) => !['approved', 'incorporated', 'rejected'].includes(co.status))
+    .reduce((s: number, co: any) => s + co.amount, 0);
+  const approvedTotal = items
+    .filter((co: any) => ['approved', 'incorporated'].includes(co.status))
+    .reduce((s: number, co: any) => s + co.amount, 0);
+
+  const handleUpdateStatus = async (id: string, status: string) => {
+    try {
+      await changeOrders.updateStatus(id, status);
+      refetch();
+    } catch (err) {
+      console.error('Failed to update change order status:', err);
+    }
+  };
 
   return (
     <div className="page">
@@ -62,7 +79,7 @@ export default function ChangeOrders() {
         <div>
           <h1>Change Orders</h1>
           <p className="page-subtitle">
-            {mockChangeOrders.length} total | {formatCurrency(pendingTotal)} pending | {formatCurrency(approvedTotal)} approved
+            {items.length} total | {formatCurrency(pendingTotal)} pending | {formatCurrency(approvedTotal)} approved
           </p>
         </div>
         <div className="page-actions">
@@ -76,15 +93,15 @@ export default function ChangeOrders() {
       {/* Pipeline Summary */}
       <div className="co-pipeline">
         {(['field-captured', 'draft', 'pending-approval', 'approved', 'incorporated'] as ChangeOrderStatus[]).map((status) => {
-          const items = mockChangeOrders.filter(co => co.status === status);
-          const total = items.reduce((s, co) => s + co.amount, 0);
+          const stageItems = items.filter((co: any) => co.status === status);
+          const total = stageItems.reduce((s: number, co: any) => s + co.amount, 0);
           return (
             <div key={status} className={`co-pipeline-stage ${statusConfig[status].class}`}>
               <div className="co-pipeline-header">
                 {statusConfig[status].icon}
                 <span>{statusConfig[status].label}</span>
               </div>
-              <div className="co-pipeline-count">{items.length}</div>
+              <div className="co-pipeline-count">{stageItems.length}</div>
               <div className="co-pipeline-value">{formatCurrency(total)}</div>
             </div>
           );
@@ -117,7 +134,7 @@ export default function ChangeOrders() {
       </div>
 
       <div className="co-list">
-        {filtered.map((co) => {
+        {filtered.map((co: any) => {
           const isExpanded = expandedId === co.id;
           return (
             <div key={co.id} className={`co-card ${isExpanded ? 'co-card--expanded' : ''}`}>
@@ -138,9 +155,9 @@ export default function ChangeOrders() {
                 </div>
                 <div className="co-card-right">
                   <span className="co-amount">{formatCurrency(co.amount)}</span>
-                  <span className={`status-badge ${statusConfig[co.status].class}`}>
-                    {statusConfig[co.status].icon}
-                    {statusConfig[co.status].label}
+                  <span className={`status-badge ${statusConfig[co.status as ChangeOrderStatus].class}`}>
+                    {statusConfig[co.status as ChangeOrderStatus].icon}
+                    {statusConfig[co.status as ChangeOrderStatus].label}
                   </span>
                   {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                 </div>
@@ -198,12 +215,12 @@ export default function ChangeOrders() {
                   <div className="co-card-actions">
                     {co.status === 'field-captured' && (
                       <>
-                        <button className="btn btn-primary"><Pencil size={14} /> Review & Formalize</button>
+                        <button className="btn btn-primary" onClick={() => handleUpdateStatus(co.id, 'draft')}><Pencil size={14} /> Review & Formalize</button>
                         <button className="btn btn-outline"><DollarSign size={14} /> Verify Pricing</button>
                       </>
                     )}
                     {co.status === 'draft' && (
-                      <button className="btn btn-primary"><Send size={14} /> Submit to GC</button>
+                      <button className="btn btn-primary" onClick={() => handleUpdateStatus(co.id, 'pending-approval')}><Send size={14} /> Submit to GC</button>
                     )}
                     {co.status === 'pending-approval' && (
                       <button className="btn btn-outline"><Clock size={14} /> Follow Up</button>

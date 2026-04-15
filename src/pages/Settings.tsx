@@ -11,46 +11,37 @@ import {
   XCircle,
   ExternalLink,
 } from 'lucide-react';
+import { settings } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 
-const integrations = [
-  {
-    name: 'QuickBooks Desktop',
-    description: 'Sync invoices, payments, and job costing data',
-    icon: <CreditCard size={20} />,
-    connected: true,
-    lastSync: 'Mar 25, 2026 at 6:00 AM',
-  },
-  {
-    name: 'Email (Microsoft 365)',
-    description: 'Monitor incoming GC communications, auto-file documents',
-    icon: <Mail size={20} />,
-    connected: true,
-    lastSync: 'Mar 25, 2026 at 8:15 AM',
-  },
-  {
-    name: 'Phone / SMS (Twilio)',
-    description: 'Receive voice memos and texts from field crews',
-    icon: <Phone size={20} />,
-    connected: true,
-    lastSync: 'Active',
-  },
-  {
-    name: 'Procore',
-    description: 'Pull project data, submittals, and RFIs',
-    icon: <Building2 size={20} />,
-    connected: false,
-    lastSync: null,
-  },
-  {
-    name: 'Dropbox / SharePoint',
-    description: 'Sync contracts, drawings, and compliance documents',
-    icon: <Link2 size={20} />,
-    connected: true,
-    lastSync: 'Mar 24, 2026 at 11:30 PM',
-  },
-];
+const integrationIconMap: Record<string, React.ReactNode> = {
+  'QuickBooks Desktop': <CreditCard size={20} />,
+  'Email (Microsoft 365)': <Mail size={20} />,
+  'Phone / SMS (Twilio)': <Phone size={20} />,
+  'Procore': <Building2 size={20} />,
+  'Dropbox / SharePoint': <Link2 size={20} />,
+};
+
+function getIntegrationIcon(name: string): React.ReactNode {
+  return integrationIconMap[name] || <Link2 size={20} />;
+}
 
 export default function Settings() {
+  const { data: companyData, loading: companyLoading, error: companyError, refetch: refetchCompany } = useApi(() => settings.getCompany());
+  const { data: integData, loading: integLoading, error: integError, refetch: refetchInteg } = useApi(() => settings.getIntegrations());
+  const { data: teamData, loading: teamLoading, error: teamError, refetch: refetchTeam } = useApi(() => settings.getTeam());
+
+  const company = (companyData as any)?.data || {};
+  const integrations = (integData as any)?.data || [];
+  const team = (teamData as any)?.data || [];
+
+  const loading = companyLoading || integLoading || teamLoading;
+  const error = companyError || integError || teamError;
+
+  if (loading) return <LoadingSpinner message="Loading settings..." />;
+  if (error) return <ErrorState message={error} onRetry={() => { refetchCompany(); refetchInteg(); refetchTeam(); }} />;
+
   return (
     <div className="page">
       <div className="page-header">
@@ -67,27 +58,27 @@ export default function Settings() {
           <div className="settings-grid">
             <div className="settings-field">
               <label>Company Name</label>
-              <input type="text" defaultValue="Apex Concrete LLC" readOnly />
+              <input type="text" defaultValue={company.name || ''} readOnly />
             </div>
             <div className="settings-field">
               <label>Address</label>
-              <input type="text" defaultValue="4200 Industrial Blvd, Austin, TX 78745" readOnly />
+              <input type="text" defaultValue={company.address || ''} readOnly />
             </div>
             <div className="settings-field">
               <label>Primary Trade</label>
-              <input type="text" defaultValue="Concrete / Structural" readOnly />
+              <input type="text" defaultValue={company.primaryTrade || ''} readOnly />
             </div>
             <div className="settings-field">
               <label>Employee Count</label>
-              <input type="text" defaultValue="42" readOnly />
+              <input type="text" defaultValue={company.employeeCount || ''} readOnly />
             </div>
             <div className="settings-field">
               <label>Primary Contact</label>
-              <input type="text" defaultValue="Jim Rodriguez, Owner" readOnly />
+              <input type="text" defaultValue={company.primaryContact || ''} readOnly />
             </div>
             <div className="settings-field">
               <label>Email</label>
-              <input type="text" defaultValue="jim@apexconcrete.com" readOnly />
+              <input type="text" defaultValue={company.email || ''} readOnly />
             </div>
           </div>
         </div>
@@ -97,10 +88,10 @@ export default function Settings() {
       <section className="settings-section">
         <h2><Link2 size={18} /> Integrations</h2>
         <div className="integrations-grid">
-          {integrations.map((integ) => (
-            <div key={integ.name} className={`integration-card ${integ.connected ? 'integration-card--connected' : ''}`}>
+          {integrations.map((integ: any) => (
+            <div key={integ.name || integ.id} className={`integration-card ${integ.connected ? 'integration-card--connected' : ''}`}>
               <div className="integration-header">
-                <div className="integration-icon">{integ.icon}</div>
+                <div className="integration-icon">{getIntegrationIcon(integ.name)}</div>
                 <div className="integration-info">
                   <h4>{integ.name}</h4>
                   <p>{integ.description}</p>
@@ -188,10 +179,23 @@ export default function Settings() {
         <h2><Users size={18} /> Team</h2>
         <div className="settings-card">
           <div className="team-list">
-            <TeamMember name="Jim Rodriguez" role="Owner / Admin" email="jim@apexconcrete.com" initials="JR" />
-            <TeamMember name="Sarah Rodriguez" role="Office Manager" email="sarah@apexconcrete.com" initials="SR" />
-            <TeamMember name="Mike Torres" role="Foreman (Field)" email="mike@apexconcrete.com" initials="MT" />
-            <TeamMember name="Carlos Vega" role="Foreman (Field)" email="carlos@apexconcrete.com" initials="CV" />
+            {team.map((member: any) => (
+              <TeamMember
+                key={member.id || member.email}
+                name={member.name || `${member.firstName || ''} ${member.lastName || ''}`.trim()}
+                role={member.role || ''}
+                email={member.email || ''}
+                initials={
+                  member.initials ||
+                  (member.name || `${member.firstName || ''} ${member.lastName || ''}`)
+                    .split(' ')
+                    .map((n: string) => n[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2)
+                }
+              />
+            ))}
           </div>
         </div>
       </section>

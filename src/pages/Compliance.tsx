@@ -13,7 +13,9 @@ import {
   Calendar,
   Building2,
 } from 'lucide-react';
-import { mockComplianceDocs } from '../data/mockData';
+import { compliance } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatDate } from '../utils/format';
 import type { ComplianceStatus, ComplianceDocType } from '../types';
 
@@ -37,20 +39,46 @@ const typeLabels: Record<ComplianceDocType, string> = {
   bond: 'Bond',
 };
 
+function computeDaysUntilExpiry(expirationDate: string | undefined): number | undefined {
+  if (!expirationDate) return undefined;
+  const now = new Date();
+  const expiry = new Date(expirationDate);
+  const diffMs = expiry.getTime() - now.getTime();
+  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+}
+
 export default function Compliance() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ComplianceStatus | 'all'>('all');
 
-  const filtered = mockComplianceDocs.filter((doc) => {
+  const { data: rawData, loading, error, refetch } = useApi(() => compliance.list());
+  const items = ((rawData as any)?.data || []).map((doc: any) => ({
+    ...doc,
+    daysUntilExpiry: doc.daysUntilExpiry ?? computeDaysUntilExpiry(doc.expirationDate),
+  }));
+
+  if (loading) return <LoadingSpinner message="Loading compliance documents..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const filtered = items.filter((doc: any) => {
     const matchSearch = doc.label.toLowerCase().includes(search.toLowerCase()) ||
       (doc.gcName?.toLowerCase().includes(search.toLowerCase()) ?? false);
     const matchStatus = statusFilter === 'all' || doc.status === statusFilter;
     return matchSearch && matchStatus;
   });
 
-  const expiringCount = mockComplianceDocs.filter(d => d.status === 'expiring-soon').length;
-  const expiredCount = mockComplianceDocs.filter(d => d.status === 'expired').length;
-  const currentCount = mockComplianceDocs.filter(d => d.status === 'current').length;
+  const expiringCount = items.filter((d: any) => d.status === 'expiring-soon').length;
+  const expiredCount = items.filter((d: any) => d.status === 'expired').length;
+  const currentCount = items.filter((d: any) => d.status === 'current').length;
+
+  const handleSendToGC = async (id: string) => {
+    try {
+      await compliance.submit(id);
+      refetch();
+    } catch (err) {
+      console.error('Failed to send compliance document:', err);
+    }
+  };
 
   return (
     <div className="page">
@@ -58,7 +86,7 @@ export default function Compliance() {
         <div>
           <h1>Compliance Tracker</h1>
           <p className="page-subtitle">
-            {mockComplianceDocs.length} documents tracked | {currentCount} current | {expiringCount} expiring soon | {expiredCount} expired
+            {items.length} documents tracked | {currentCount} current | {expiringCount} expiring soon | {expiredCount} expired
           </p>
         </div>
         <div className="page-actions">
@@ -75,14 +103,14 @@ export default function Compliance() {
           <AlertTriangle size={18} />
           <div className="alert-content">
             <strong>{expiringCount + expiredCount} documents need attention:</strong>
-            {mockComplianceDocs
-              .filter(d => d.status === 'expiring-soon' || d.status === 'expired')
-              .map(d => (
+            {items
+              .filter((d: any) => d.status === 'expiring-soon' || d.status === 'expired')
+              .map((d: any) => (
                 <span key={d.id}>
                   {d.label} {d.daysUntilExpiry !== undefined ? `(${d.daysUntilExpiry} days)` : ''}
                 </span>
               ))
-              .reduce<React.ReactNode[]>((acc, el, i) => {
+              .reduce((acc: React.ReactNode[], el: React.ReactNode, i: number) => {
                 if (i > 0) acc.push(<span key={`sep-${i}`} className="alert-sep">|</span>);
                 acc.push(el);
                 return acc;
@@ -119,13 +147,13 @@ export default function Compliance() {
 
       {/* Compliance Grid */}
       <div className="compliance-grid">
-        {filtered.map((doc) => (
+        {filtered.map((doc: any) => (
           <div key={doc.id} className={`compliance-card ${doc.status === 'expiring-soon' || doc.status === 'expired' ? 'compliance-card--alert' : ''}`}>
             <div className="compliance-card-header">
-              <div className="compliance-type-badge">{typeLabels[doc.type]}</div>
-              <span className={`status-badge ${statusConfig[doc.status].class}`}>
-                {statusConfig[doc.status].icon}
-                {statusConfig[doc.status].label}
+              <div className="compliance-type-badge">{typeLabels[doc.type as ComplianceDocType]}</div>
+              <span className={`status-badge ${statusConfig[doc.status as ComplianceStatus].class}`}>
+                {statusConfig[doc.status as ComplianceStatus].icon}
+                {statusConfig[doc.status as ComplianceStatus].label}
               </span>
             </div>
 
@@ -165,7 +193,7 @@ export default function Compliance() {
             <div className="compliance-required-by">
               <span className="compliance-req-label">Required by:</span>
               <div className="compliance-gc-tags">
-                {doc.requiredBy.map((gc) => (
+                {doc.requiredBy.map((gc: string) => (
                   <span key={gc} className="gc-tag">{gc}</span>
                 ))}
               </div>
@@ -178,7 +206,7 @@ export default function Compliance() {
               {doc.status === 'expired' && (
                 <button className="btn btn-sm btn-danger"><Upload size={12} /> Upload Updated</button>
               )}
-              <button className="btn btn-sm btn-outline"><Send size={12} /> Send to GC</button>
+              <button className="btn btn-sm btn-outline" onClick={() => handleSendToGC(doc.id)}><Send size={12} /> Send to GC</button>
             </div>
           </div>
         ))}

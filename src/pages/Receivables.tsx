@@ -13,7 +13,9 @@ import {
   Mail,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { mockReceivables, mockGCProfiles } from '../data/mockData';
+import { receivables } from '../utils/api';
+import { useApi } from '../hooks/useApi';
+import { LoadingSpinner, ErrorState } from '../components/LoadingSpinner';
 import { formatCurrency, formatDate } from '../utils/format';
 import type { PaymentRisk } from '../types';
 
@@ -28,26 +30,35 @@ export default function Receivables() {
   const [search, setSearch] = useState('');
   const [riskFilter, setRiskFilter] = useState<PaymentRisk | 'all'>('all');
 
-  const openReceivables = mockReceivables.filter(r => r.balance > 0);
-  const filtered = openReceivables.filter((r) => {
+  const { data: rcvData, loading, error, refetch } = useApi(() => receivables.list());
+  const { data: gcData } = useApi(() => receivables.gcProfiles());
+
+  const allReceivables = (rcvData as any)?.data || [];
+  const gcProfilesList = (gcData as any)?.data || [];
+
+  const openReceivables = allReceivables.filter((r: any) => r.balance > 0);
+  const filtered = openReceivables.filter((r: any) => {
     const matchSearch = r.projectName.toLowerCase().includes(search.toLowerCase()) ||
       r.gcName.toLowerCase().includes(search.toLowerCase());
     const matchRisk = riskFilter === 'all' || r.paymentRisk === riskFilter;
     return matchSearch && matchRisk;
   });
 
-  const totalOutstanding = openReceivables.reduce((s, r) => s + r.balance, 0);
+  const totalOutstanding = openReceivables.reduce((s: number, r: any) => s + r.balance, 0);
   const criticalAmount = openReceivables
-    .filter(r => r.paymentRisk === 'critical' || r.paymentRisk === 'high')
-    .reduce((s, r) => s + r.balance, 0);
+    .filter((r: any) => r.paymentRisk === 'critical' || r.paymentRisk === 'high')
+    .reduce((s: number, r: any) => s + r.balance, 0);
 
   const agingBars = [
-    { bucket: 'Current', amount: mockReceivables.filter(r => r.agingBucket === 'current').reduce((s, r) => s + r.balance, 0), fill: '#22c55e' },
-    { bucket: '1-30', amount: mockReceivables.filter(r => r.agingBucket === '1-30').reduce((s, r) => s + r.balance, 0), fill: '#eab308' },
-    { bucket: '31-60', amount: mockReceivables.filter(r => r.agingBucket === '31-60').reduce((s, r) => s + r.balance, 0), fill: '#f97316' },
-    { bucket: '61-90', amount: mockReceivables.filter(r => r.agingBucket === '61-90').reduce((s, r) => s + r.balance, 0), fill: '#ef4444' },
-    { bucket: '90+', amount: mockReceivables.filter(r => r.agingBucket === '90+').reduce((s, r) => s + r.balance, 0), fill: '#991b1b' },
+    { bucket: 'Current', amount: allReceivables.filter((r: any) => r.agingBucket === 'current').reduce((s: number, r: any) => s + r.balance, 0), fill: '#22c55e' },
+    { bucket: '1-30', amount: allReceivables.filter((r: any) => r.agingBucket === '1-30').reduce((s: number, r: any) => s + r.balance, 0), fill: '#eab308' },
+    { bucket: '31-60', amount: allReceivables.filter((r: any) => r.agingBucket === '31-60').reduce((s: number, r: any) => s + r.balance, 0), fill: '#f97316' },
+    { bucket: '61-90', amount: allReceivables.filter((r: any) => r.agingBucket === '61-90').reduce((s: number, r: any) => s + r.balance, 0), fill: '#ef4444' },
+    { bucket: '90+', amount: allReceivables.filter((r: any) => r.agingBucket === '90+').reduce((s: number, r: any) => s + r.balance, 0), fill: '#991b1b' },
   ];
+
+  if (loading) return <LoadingSpinner message="Loading receivables..." />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
 
   return (
     <div className="page">
@@ -59,7 +70,10 @@ export default function Receivables() {
           </p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-primary">
+          <button
+            className="btn btn-primary"
+            onClick={() => receivables.chaseBatch().then(() => refetch())}
+          >
             <Mail size={16} />
             Send Chase Batch
           </button>
@@ -162,7 +176,7 @@ export default function Receivables() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((rcv) => (
+            {filtered.map((rcv: any) => (
               <tr key={rcv.id} className={rcv.paymentRisk === 'critical' ? 'row--critical' : rcv.paymentRisk === 'high' ? 'row--alert' : ''}>
                 <td><div className="cell-primary">{rcv.projectName}</div></td>
                 <td><div className="cell-with-icon"><Building2 size={14} />{rcv.gcName}</div></td>
@@ -177,7 +191,7 @@ export default function Receivables() {
                   </span>
                 </td>
                 <td>
-                  <span className={`risk-badge risk-badge--${rcv.paymentRisk}`}>{riskConfig[rcv.paymentRisk].label}</span>
+                  <span className={`risk-badge risk-badge--${rcv.paymentRisk}`}>{riskConfig[rcv.paymentRisk as PaymentRisk].label}</span>
                 </td>
                 <td>
                   <div className="chase-info">
@@ -188,7 +202,12 @@ export default function Receivables() {
                 <td>
                   <div className="table-actions">
                     {rcv.balance > 0 && (
-                      <button className="btn btn-sm btn-primary"><Send size={12} /> Chase</button>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        onClick={() => receivables.chase(rcv.id).then(() => refetch())}
+                      >
+                        <Send size={12} /> Chase
+                      </button>
                     )}
                     {rcv.balance === 0 && (
                       <span className="paid-badge"><CheckCircle2 size={12} /> Paid</span>
@@ -205,7 +224,7 @@ export default function Receivables() {
       <div className="gc-section">
         <h3>GC Payment Profiles</h3>
         <div className="gc-profiles-grid">
-          {mockGCProfiles.map((gc) => (
+          {gcProfilesList.map((gc: any) => (
             <div key={gc.gcName} className={`gc-profile-card gc-profile-card--${gc.riskScore}`}>
               <div className="gc-profile-header">
                 <Building2 size={18} />
